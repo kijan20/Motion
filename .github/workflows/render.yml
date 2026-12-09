@@ -1,0 +1,84 @@
+name: Add captions to a video
+
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: "Video path in this repo (e.g. input/clip.mp4) or a direct download link"
+        required: true
+      language:
+        description: "Spoken language code (en, fr, ig...) or auto"
+        default: "auto"
+      accent:
+        description: "Highlight colour for the spoken word"
+        default: "#FFD400"
+      model:
+        description: "Whisper model: small is more accurate, base is faster"
+        type: choice
+        options:
+          - small
+          - base
+        default: small
+      captions:
+        description: "Optional: path to an edited captions.json (skips transcription)"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Get the video
+        env:
+          VIDEO: ${{ inputs.video }}
+        run: |
+          mkdir -p work output
+          if [[ "$VIDEO" == http* ]]; then
+            curl -L --fail --retry 3 -o work/input.mp4 "$VIDEO"
+          else
+            cp "$VIDEO" work/input.mp4
+          fi
+          ffprobe -v error -show_entries format=duration -of csv=p=0 work/input.mp4
+
+      - name: Transcribe the speech (Whisper)
+        env:
+          CAPTIONS: ${{ inputs.captions }}
+          LANGUAGE: ${{ inputs.language }}
+          MODEL: ${{ inputs.model }}
+        run: |
+          if [ -n "$CAPTIONS" ]; then
+            cp "$CAPTIONS" work/captions.json
+          else
+            python3 -m venv .venv
+            . .venv/bin/activate
+            pip install --quiet faster-whisper
+            python transcribe.py work/input.mp4 work/captions.json "$LANGUAGE" "$MODEL"
+          fi
+
+      - name: Render the captions onto the video
+        env:
+          ACCENT: ${{ inputs.accent }}
+        run: |
+          npm init -y > /dev/null
+          npm install --silent playwright gsap @fontsource/montserrat
+          npx playwright install --with-deps chromium
+          node render.mjs work/input.mp4 work/captions.json output/captioned.mp4 "$ACCENT"
+
+      - name: Save the result
+        uses: actions/upload-artifact@v4
+        with:
+          name: captioned-video
+          path: |
+            output/captioned.mp4
+            work/captions.json
+          retention-days: 3

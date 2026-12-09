@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pop captions</title>
+<style>
+  @font-face {
+    font-family: "Caption";
+    src: url("node_modules/@fontsource/montserrat/files/montserrat-latin-800-normal.woff2") format("woff2");
+    font-weight: 800;
+    font-display: block;
+  }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body.demo { background: linear-gradient(160deg, #24384d, #0d1520); }
+  #stage { position: fixed; inset: 0; }
+
+  /* Where the captions sit: above the app buttons on portrait video, lower on landscape. */
+  .group { position: absolute; left: 0; right: 0; bottom: 22%; display: flex; justify-content: center; }
+  @media (orientation: landscape) { .group { bottom: 9%; } }
+
+  .line {
+    max-width: 88%;
+    text-align: center;
+    font: 800 7.4vmin/1.12 "Caption", "Montserrat", "Arial Black", "Liberation Sans", Arial, sans-serif;
+    text-transform: uppercase;
+    color: #fff;
+    paint-order: stroke fill;
+    -webkit-text-stroke: 0.14em #000;
+    text-shadow: 0 0.07em 0 rgba(0, 0, 0, 0.5);
+    word-spacing: 0.12em;
+  }
+  .w { display: inline-block; margin: 0 0.04em; transform-origin: 50% 70%; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<script src="node_modules/gsap/dist/gsap.min.js"></script>
+<script>window.gsap || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"><\/script>')</script>
+<script>
+// Tweak the look here ---------------------------------------------------------
+const CONFIG = {
+  maxWords: 3,       // most words on screen at once
+  maxChars: 24,      // most letters on one line (portrait video gets fewer automatically)
+  pauseBreak: 0.7,   // seconds of silence that start a new line
+  base: "#FFFFFF",   // colour of words that are not being spoken
+  popScale: 1.12,    // size of the spoken word
+};
+
+let tl = null;
+
+// Split the word list into short lines that read well on screen.
+function makeGroups(words) {
+  // Roughly how many letters fit across the screen at the caption size.
+  const fit = Math.floor((innerWidth * 0.88) / (0.8 * 0.074 * Math.min(innerWidth, innerHeight)));
+  const maxChars = Math.max(8, Math.min(CONFIG.maxChars, fit));
+  const groups = [];
+  let cur = null;
+  for (const w of words) {
+    const last = cur && cur.words[cur.words.length - 1];
+    const startNew =
+      !cur ||
+      cur.words.length >= CONFIG.maxWords ||
+      cur.chars + w.word.length + 1 > maxChars ||
+      w.start - last.end > CONFIG.pauseBreak ||
+      /[.!?]$/.test(last.word);
+    if (startNew) {
+      cur = { words: [], chars: 0 };
+      groups.push(cur);
+    }
+    cur.words.push(w);
+    cur.chars += w.word.length + 1;
+  }
+  return groups;
+}
+
+// Called once by render.mjs (or by demo mode) with the word timings.
+window.setup = function (data, opts) {
+  const accent = (opts && opts.accent) || "#FFD400";
+  const stage = document.getElementById("stage");
+  stage.innerHTML = "";
+  if (tl) tl.kill();
+  tl = gsap.timeline({ paused: true });
+
+  const words = (data.words || [])
+    .map((w) => ({ word: String(w.word).trim(), start: Number(w.start), end: Number(w.end) }))
+    .filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end))
+    .map((w) => ({ ...w, end: Math.max(w.end, w.start + 0.08) }));
+
+  const groups = makeGroups(words);
+
+  groups.forEach((g, gi) => {
+    const wrap = document.createElement("div");
+    wrap.className = "group";
+    const line = document.createElement("div");
+    line.className = "line";
+    const spans = g.words.map((w, k) => {
+      const span = document.createElement("span");
+      span.className = "w";
+      span.textContent = w.word;
+      if (k) line.appendChild(document.createTextNode(" "));
+      line.appendChild(span);
+      return span;
+    });
+    wrap.appendChild(line);
+    stage.appendChild(wrap);
+    gsap.set(line, { autoAlpha: 0 });
+
+    const first = g.words[0];
+    const last = g.words[g.words.length - 1];
+    const next = groups[gi + 1];
+    const tIn = Math.max(0, first.start - 0.04);
+    let tOut = last.end + 0.3;
+    if (next) tOut = Math.min(tOut, next.words[0].start - 0.06);
+    tOut = Math.max(tOut, first.start + 0.15);
+
+    // The whole line pops in...
+    tl.fromTo(line,
+      { autoAlpha: 0, y: 28, scale: 0.86 },
+      { autoAlpha: 1, y: 0, scale: 1, duration: 0.16, ease: "back.out(2)", immediateRender: false },
+      tIn);
+
+    // ...each word lights up while it is spoken...
+    g.words.forEach((w, k) => {
+      const lit = { color: accent, scale: CONFIG.popScale };
+      const dim = { color: CONFIG.base, scale: 1 };
+      tl.fromTo(spans[k], dim, { ...lit, duration: 0.09, ease: "power2.out", immediateRender: false }, w.start);
+      tl.fromTo(spans[k], lit, { ...dim, duration: 0.1, ease: "power2.in", immediateRender: false },
+        Math.max(w.end, w.start + 0.12));
+    });
+
+    // ...and the line leaves just before the next one arrives.
+    tl.fromTo(line, { autoAlpha: 1 }, { autoAlpha: 0, duration: 0.06, immediateRender: false }, tOut);
+  });
+
+  return groups.length;
+};
+
+// render.mjs calls this for every frame.
+window.seek = function (t) {
+  if (tl) tl.time(t);
+};
+
+// Open captions.html?demo in a browser to preview the style without a video.
+if (new URLSearchParams(location.search).has("demo")) {
+  document.body.classList.add("demo");
+  const text = "Make every word land. This is a caption style you can reuse on any client video.".split(" ");
+  const demoWords = text.map((word, i) => ({ word, start: i * 0.38, end: i * 0.38 + 0.32 }));
+  window.setup({ words: demoWords }, { accent: "#FFD400" });
+  tl.repeat(-1).repeatDelay(1).play(0);
+}
+</script>
+</body>
+</html>
