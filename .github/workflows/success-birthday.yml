@@ -1,0 +1,65 @@
+name: Success Birthday Motion Graphics
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_path:
+        description: "Video path inside the repository"
+        required: true
+        default: "input/success.mp4"
+        type: string
+      output_name:
+        description: "Output MP4 filename (without extension)"
+        required: true
+        default: "success-birthday"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: success-birthday-render
+  cancel-in-progress: false
+
+jobs:
+  render:
+    name: Render Success birthday film
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out private repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install rendering dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          npm install --no-save --no-package-lock sharp@0.34.3
+
+      - name: Validate input video
+        env:
+          VIDEO_PATH: ${{ inputs.video_path }}
+        run: |
+          test -f "$VIDEO_PATH" || { echo "Video not found: $VIDEO_PATH"; exit 1; }
+          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$VIDEO_PATH"
+
+      - name: Render motion graphics
+        env:
+          VIDEO_PATH: ${{ inputs.video_path }}
+          OUTPUT_NAME: ${{ inputs.output_name }}
+        run: |
+          mkdir -p output
+          node render-success.mjs "$VIDEO_PATH" "output/${OUTPUT_NAME}.mp4"
+
+      - name: Upload finished video
+        uses: actions/upload-artifact@v4
+        with:
+          name: success-birthday-film
+          path: output/*.mp4
+          if-no-files-found: error
+          retention-days: 14
