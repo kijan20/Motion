@@ -1,0 +1,63 @@
+name: Birthday video
+
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: "Video path in this repo (e.g. input/clip.mp4) or a direct download link"
+        required: true
+      name:
+        description: "Name on the title"
+        default: "Success"
+      message:
+        description: "Closing message at the end of the video"
+        default: "Love you endlessly"
+      belated:
+        description: "Say Happy Belated Birthday"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Get the video
+        env:
+          VIDEO: ${{ inputs.video }}
+        run: |
+          mkdir -p work output
+          if [[ "$VIDEO" == http* ]]; then
+            curl -L --fail --retry 3 -o work/input.mp4 "$VIDEO"
+          else
+            cp "$VIDEO" work/input.mp4
+          fi
+          ffprobe -v error -show_entries format=duration -of csv=p=0 work/input.mp4
+
+      - name: Render the birthday overlay
+        env:
+          NAME: ${{ inputs.name }}
+          MESSAGE: ${{ inputs.message }}
+          BELATED: ${{ inputs.belated }}
+        run: |
+          npm init -y > /dev/null
+          npm install --silent playwright gsap @fontsource/playfair-display
+          npx playwright install --with-deps chromium
+          node render-birthday.mjs work/input.mp4 output/birthday.mp4 "$NAME" "$MESSAGE" "$BELATED"
+
+      - name: Save the result
+        uses: actions/upload-artifact@v4
+        with:
+          name: birthday-video
+          path: output/birthday.mp4
+          retention-days: 3

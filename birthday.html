@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Birthday overlay</title>
+<link rel="stylesheet" href="node_modules/@fontsource/playfair-display/700.css">
+<link rel="stylesheet" href="node_modules/@fontsource/playfair-display/700-italic.css">
+<style>
+  :root { --gold: #F5C95C; --cream: #FFF1C9; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body.demo { background: linear-gradient(160deg, #24384d, #0d1520); }
+  body { font-family: "Playfair Display", Georgia, "Times New Roman", serif; }
+
+  #scrim { position: fixed; inset: 0; opacity: 0;
+    background:
+      linear-gradient(to top, rgba(8, 12, 24, 0.7) 0%, rgba(8, 12, 24, 0) 50%),
+      radial-gradient(ellipse at 50% 50%, rgba(8, 12, 24, 0.12) 0%, rgba(8, 12, 24, 0.5) 100%); }
+  #confetti { position: fixed; inset: 0; width: 100%; height: 100%; }
+
+  .stack { position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; }
+  .stack.lower { justify-content: flex-end; padding-bottom: 14%; box-sizing: border-box; }
+  .shadow { text-shadow: 0 0.5vmin 2.4vmin rgba(0, 0, 0, 0.6); }
+
+  .l1 { font-style: italic; font-weight: 700; font-size: 6.4vmin; color: var(--cream); }
+  .l2 { font-weight: 700; font-size: 14vmin; line-height: 1.05; color: var(--gold); margin-top: 0.6vmin; }
+  .l3 { display: inline-block; white-space: nowrap; font-weight: 700; font-size: 15vmin;
+    line-height: 1.1; color: #fff; letter-spacing: 0.04em; text-transform: uppercase; }
+  .ch { display: inline-block; }
+  .rule { width: 42vmin; height: 0.7vmin; margin-top: 2.2vmin; border-radius: 1vmin;
+    background: linear-gradient(90deg, transparent, var(--gold), transparent); }
+
+  .msg { font-style: italic; font-weight: 700; font-size: 7.4vmin; line-height: 1.2;
+    max-width: 84%; color: var(--cream); margin-top: 2.4vmin; }
+  .tag { font-weight: 700; font-size: 4.2vmin; letter-spacing: 0.3em; text-transform: uppercase;
+    color: var(--gold); margin-top: 2.6vmin; }
+</style>
+</head>
+<body>
+<div id="scrim"></div>
+<canvas id="confetti"></canvas>
+
+<div class="stack" id="intro">
+  <div class="l1 shadow" id="l1"></div>
+  <div class="l2 shadow" id="l2">Birthday</div>
+  <div class="l3 shadow" id="l3"></div>
+  <div class="rule" id="rule1"></div>
+</div>
+
+<div class="stack lower" id="outro">
+  <div class="rule" id="rule2"></div>
+  <div class="msg shadow" id="msg"></div>
+  <div class="tag shadow" id="tag"></div>
+</div>
+
+<script src="node_modules/gsap/dist/gsap.min.js"></script>
+<script>window.gsap || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"><\/script>')</script>
+<script>
+// Tweak the look here ---------------------------------------------------------
+const CONFIG = {
+  introLength: 2.6,   // seconds the title is on screen at the start
+  outroLength: 3.4,   // seconds the closing message is on screen at the end
+  colors: ["#F5C95C", "#FFF1C9", "#FFFFFF", "#FF8FB1", "#7FD6E8", "#C9A0FF"],
+};
+
+let tl = null;
+let particles = [];
+let ctx = null;
+let cfg = {};
+
+// Same random numbers every time, so every frame looks the same however it is reached.
+function rng(seed) {
+  return function () {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function buildConfetti(bursts) {
+  const rand = rng(20261208);
+  const W = innerWidth, H = innerHeight, u = Math.min(W, H) / 100;
+  particles = [];
+  for (const b of bursts) {
+    for (let i = 0; i < b.count; i++) {
+      particles.push({
+        ts: b.at + rand() * 1.1,
+        x0: rand() * W,
+        vy: (0.26 + rand() * 0.22) * H,
+        sway: (2 + rand() * 4) * u,
+        freq: 2 + rand() * 2.5,
+        phase: rand() * 6.28,
+        spin: (rand() - 0.5) * 14,
+        flip: 3 + rand() * 5,
+        w: (1.1 + rand() * 1.1) * u,
+        h: (0.6 + rand() * 0.6) * u,
+        color: CONFIG.colors[Math.floor(rand() * CONFIG.colors.length)],
+      });
+    }
+  }
+}
+
+function drawConfetti(t) {
+  const W = innerWidth, H = innerHeight;
+  ctx.clearRect(0, 0, W, H);
+  for (const p of particles) {
+    const dt = t - p.ts;
+    if (dt < 0) continue;
+    const y = -0.06 * H + p.vy * dt;
+    if (y > H + 30) continue;
+    const x = p.x0 + Math.sin(p.freq * dt + p.phase) * p.sway;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(p.spin * dt);
+    ctx.scale(1, Math.cos(p.flip * dt));
+    ctx.fillStyle = p.color;
+    ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+    ctx.restore();
+  }
+}
+
+// Shrink the name if it is too wide for the screen.
+function fitName() {
+  const l3 = document.getElementById("l3");
+  const u = Math.min(innerWidth, innerHeight) / 100;
+  let size = 15 * u;
+  l3.style.fontSize = size + "px";
+  while (l3.scrollWidth > innerWidth * 0.88 && size > 4 * u) {
+    size *= 0.94;
+    l3.style.fontSize = size + "px";
+  }
+}
+
+// Called once by render-birthday.mjs (or by demo mode).
+window.setup = function (config) {
+  cfg = config || {};
+  const D = Number(cfg.duration) || 20;
+  const name = String(cfg.name || "Success").trim();
+  const message = String(cfg.message || "Love you endlessly").trim();
+  const belated = cfg.belated !== false;
+  const u = Math.min(innerWidth, innerHeight) / 100;
+  if (tl) tl.kill();
+  tl = gsap.timeline({ paused: true });
+
+  const intro = CONFIG.introLength;
+  const S = Math.max(intro + 0.8, D - CONFIG.outroLength); // when the closing message starts
+
+  // Text
+  const $ = (id) => document.getElementById(id);
+  $("l1").textContent = belated ? "Happy Belated" : "Happy";
+  const l3 = $("l3");
+  l3.innerHTML = "";
+  const letters = [...name].map((c) => {
+    const s = document.createElement("span");
+    s.className = "ch";
+    s.textContent = c === " " ? "\u00A0" : c;
+    l3.appendChild(s);
+    return s;
+  });
+  $("msg").textContent = message;
+  $("tag").textContent = name;
+  fitName();
+
+  // Everything starts hidden
+  gsap.set(["#l1", "#l2", "#rule1", "#rule2", "#msg", "#tag"], { autoAlpha: 0 });
+  gsap.set(letters, { autoAlpha: 0 });
+  gsap.set("#intro", { autoAlpha: 1 });
+
+  // Soft dark vignette so the words stay readable over any video
+  tl.fromTo("#scrim", { opacity: 0 }, { opacity: 1, duration: 0.35, immediateRender: false }, 0);
+  tl.fromTo("#scrim", { opacity: 1 }, { opacity: 0, duration: 0.45, immediateRender: false }, intro - 0.4);
+  tl.fromTo("#scrim", { opacity: 0 }, { opacity: 1, duration: 0.5, immediateRender: false }, S - 0.2);
+
+  // Opening title
+  tl.fromTo("#l1", { autoAlpha: 0, y: 3 * u }, { autoAlpha: 1, y: 0, duration: 0.5, ease: "power2.out", immediateRender: false }, 0.15);
+  tl.fromTo("#l2", { autoAlpha: 0, scale: 0.6 }, { autoAlpha: 1, scale: 1, duration: 0.6, ease: "back.out(1.8)", immediateRender: false }, 0.35);
+  letters.forEach((el, i) => {
+    tl.fromTo(el, { autoAlpha: 0, y: 4 * u, scale: 0.7 },
+      { autoAlpha: 1, y: 0, scale: 1, duration: 0.35, ease: "back.out(2)", immediateRender: false }, 0.7 + i * 0.06);
+  });
+  tl.fromTo("#rule1", { autoAlpha: 0, scaleX: 0 }, { autoAlpha: 1, scaleX: 1, duration: 0.5, ease: "power2.out", immediateRender: false }, 1.25);
+  tl.fromTo("#intro", { autoAlpha: 1, y: 0 }, { autoAlpha: 0, y: -2 * u, duration: 0.45, immediateRender: false }, intro - 0.45);
+
+  // Closing message
+  tl.fromTo("#rule2", { autoAlpha: 0, scaleX: 0 }, { autoAlpha: 1, scaleX: 1, duration: 0.5, ease: "power2.out", immediateRender: false }, S + 0.1);
+  tl.fromTo("#msg", { autoAlpha: 0, y: 3 * u }, { autoAlpha: 1, y: 0, duration: 0.7, ease: "power2.out", immediateRender: false }, S + 0.25);
+  tl.fromTo("#tag", { autoAlpha: 0, y: 2 * u }, { autoAlpha: 1, y: 0, duration: 0.6, ease: "power2.out", immediateRender: false }, S + 0.8);
+
+  // Confetti: one burst at the start, one at the closing message
+  const canvas = $("confetti");
+  canvas.width = innerWidth;
+  canvas.height = innerHeight;
+  ctx = canvas.getContext("2d");
+  buildConfetti([{ at: 0.3, count: 80 }, { at: S, count: 100 }]);
+  return { duration: D, closingStartsAt: S };
+};
+
+// render-birthday.mjs calls this once the fonts have loaded.
+window.refit = fitName;
+
+// render-birthday.mjs calls this for every frame.
+window.seek = function (t) {
+  if (tl) tl.time(t);
+  if (ctx) drawConfetti(t);
+};
+
+// Open birthday.html?demo&name=Success in a browser to preview without a video.
+const q = new URLSearchParams(location.search);
+if (q.has("demo")) {
+  document.body.classList.add("demo");
+  const D = 12;
+  window.setup({ duration: D, name: q.get("name") || "Success", message: q.get("message") || "Love you endlessly", belated: q.get("belated") !== "0" });
+  const start = performance.now();
+  (function loop() {
+    window.seek(((performance.now() - start) / 1000) % (D + 1));
+    requestAnimationFrame(loop);
+  })();
+}
+</script>
+</body>
+</html>
